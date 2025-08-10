@@ -5,6 +5,8 @@ import ProductSelector from './components/ProductSelector';
 import MultiProductOverview from './components/MultiProductOverview';
 import ProductComparison from './components/ProductComparison';
 import TimeWindowSelector from './components/TimeWindowSelector';
+import UserSearch from './components/UserSearch';
+import UserDetails from './components/UserDetails';
 
 const API_BASE_URL = 'http://localhost:3001/api';
 
@@ -12,8 +14,10 @@ const COLORS = ['#0088FE', '#00C49F', '#FFBB28', '#FF8042', '#8884d8', '#82ca9d'
 
 function App() {
   const [selectedProduct, setSelectedProduct] = useState(null);
-  const [currentView, setCurrentView] = useState('overview'); // 'overview', 'single', 'compare'
+  const [currentView, setCurrentView] = useState('overview'); // 'overview', 'single', 'compare', 'users'
   const [selectedTimeWindow, setSelectedTimeWindow] = useState('last7days');
+  const [selectedUser, setSelectedUser] = useState(null);
+  const [showUserDetails, setShowUserDetails] = useState(false);
   const [overview, setOverview] = useState(null);
   const [userTypes, setUserTypes] = useState(null);
   const [userActivity, setUserActivity] = useState(null);
@@ -45,6 +49,16 @@ function App() {
     } else {
       setSelectedTimeWindow(timeWindow);
     }
+  };
+
+  const handleUserSelect = (user) => {
+    setSelectedUser(user);
+    setShowUserDetails(true);
+  };
+
+  const handleCloseUserDetails = () => {
+    setShowUserDetails(false);
+    setSelectedUser(null);
   };
 
   const fetchAllData = async () => {
@@ -308,15 +322,6 @@ function App() {
           onProductChange={handleProductChange}
           showAllOption={true}
         />
-
-        {/* 时间窗口选择器 - 只在单产品分析时显示 */}
-        {currentView === 'single' && (
-          <TimeWindowSelector
-            selectedTimeWindow={selectedTimeWindow}
-            onTimeWindowChange={handleTimeWindowChange}
-            showCustom={true}
-          />
-        )}
       </div>
 
       {/* 视图切换标签 */}
@@ -340,8 +345,25 @@ function App() {
           >
             产品对比
           </button>
+          <button 
+            className={`tab-button ${currentView === 'users' ? 'active' : ''}`}
+            onClick={() => setCurrentView('users')}
+          >
+            用户详情
+          </button>
         </div>
       </div>
+
+      {/* 时间窗口选择器 - 只在单产品分析时显示 */}
+      {currentView === 'single' && (
+        <div className="time-window-container">
+          <TimeWindowSelector
+            selectedTimeWindow={selectedTimeWindow}
+            onTimeWindowChange={handleTimeWindowChange}
+            showCustom={true}
+          />
+        </div>
+      )}
 
       {/* 渲染对应的视图 */}
       {currentView === 'overview' && <MultiProductOverview />}
@@ -352,6 +374,21 @@ function App() {
         </div>
       )}
       {currentView === 'compare' && <ProductComparison />}
+      {currentView === 'users' && (
+        <UserSearch 
+          selectedProduct={selectedProduct}
+          onUserSelect={handleUserSelect}
+        />
+      )}
+
+      {/* 用户详情弹窗 */}
+      {showUserDetails && selectedUser && (
+        <UserDetails 
+          user={selectedUser}
+          selectedProduct={selectedProduct}
+          onClose={handleCloseUserDetails}
+        />
+      )}
     </div>
   );
 }

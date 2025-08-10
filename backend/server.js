@@ -12,6 +12,13 @@ const {
   getUserOverlapAnalysis,
   getProductHealthScores 
 } = require('./utils/multiProductAnalyzer');
+const { 
+  searchUsers, 
+  getEnterprises, 
+  getEnterpriseMembers, 
+  getUserDetails, 
+  getEnterpriseStats 
+} = require('./utils/userSearcher');
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -522,6 +529,150 @@ app.post('/api/users', (req, res) => {
   }
 });
 
+// ========== 用户搜索和详情API ==========
+// 搜索个人用户
+app.get('/api/search-users', (req, res) => {
+  try {
+    const query = req.query.query;
+    const productId = req.query.product;
+    
+    if (!query) {
+      return res.status(400).json({
+        success: false,
+        error: '搜索关键词不能为空'
+      });
+    }
+    
+    const results = searchUsers(sampleUsers, query, productId);
+    
+    res.json({
+      success: true,
+      data: results,
+      total: results.length,
+      query: query,
+      product: productId ? getProductById(productId) : null
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
+// 获取企业列表
+app.get('/api/enterprises', (req, res) => {
+  try {
+    const productId = req.query.product;
+    const enterprises = getEnterprises(sampleUsers, productId);
+    
+    res.json({
+      success: true,
+      data: enterprises,
+      total: enterprises.length,
+      product: productId ? getProductById(productId) : null
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
+// 获取企业成员
+app.get('/api/enterprise-members', (req, res) => {
+  try {
+    const enterpriseDomain = req.query.enterprise;
+    const productId = req.query.product;
+    
+    if (!enterpriseDomain) {
+      return res.status(400).json({
+        success: false,
+        error: '企业域名不能为空'
+      });
+    }
+    
+    const members = getEnterpriseMembers(sampleUsers, enterpriseDomain, productId);
+    
+    res.json({
+      success: true,
+      data: members,
+      total: members.length,
+      enterprise: enterpriseDomain,
+      product: productId ? getProductById(productId) : null
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
+// 获取用户详情
+app.get('/api/user-details/:userId', (req, res) => {
+  try {
+    const userId = req.params.userId;
+    const productId = req.query.product;
+    
+    const userDetails = getUserDetails(sampleUsers, userId, productId);
+    
+    if (!userDetails) {
+      return res.status(404).json({
+        success: false,
+        error: '用户不存在'
+      });
+    }
+    
+    res.json({
+      success: true,
+      data: userDetails,
+      product: productId ? getProductById(productId) : null
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
+// 获取企业统计
+app.get('/api/enterprise-stats', (req, res) => {
+  try {
+    const enterpriseDomain = req.query.enterprise;
+    const productId = req.query.product;
+    
+    if (!enterpriseDomain) {
+      return res.status(400).json({
+        success: false,
+        error: '企业域名不能为空'
+      });
+    }
+    
+    const stats = getEnterpriseStats(sampleUsers, enterpriseDomain, productId);
+    
+    if (!stats) {
+      return res.status(404).json({
+        success: false,
+        error: '企业不存在或无数据'
+      });
+    }
+    
+    res.json({
+      success: true,
+      data: stats,
+      product: productId ? getProductById(productId) : null
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
 // 获取所有用户数据
 app.get('/api/users', (req, res) => {
   try {
@@ -558,6 +709,12 @@ app.listen(PORT, () => {
   console.log(`- GET /api/user-usage - 用户使用情况`);
   console.log(`- GET /api/usage-by-type - 按类型的使用情况`);
   console.log(`- GET /api/monthly-trend - 月度趋势`);
+  console.log(`\n👤 用户搜索和详情API:`);
+  console.log(`- GET /api/search-users?query=xxx - 搜索个人用户`);
+  console.log(`- GET /api/enterprises - 获取企业列表`);
+  console.log(`- GET /api/enterprise-members?enterprise=xxx - 获取企业成员`);
+  console.log(`- GET /api/user-details/:userId - 获取用户详情`);
+  console.log(`- GET /api/enterprise-stats?enterprise=xxx - 获取企业统计`);
   console.log(`\n💾 数据管理API:`);
   console.log(`- GET /api/users - 获取所有用户数据`);
   console.log(`- POST /api/users - 添加用户数据`);

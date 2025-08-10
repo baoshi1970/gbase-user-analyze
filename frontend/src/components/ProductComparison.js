@@ -113,7 +113,14 @@ function ProductComparison() {
               />
               <span 
                 className="product-checkbox-label"
-                style={{ borderColor: product.color }}
+                style={{ 
+                  borderColor: product.color,
+                  ...(selectedProducts.includes(product.id) && {
+                    backgroundColor: product.color + '15', // 添加更浅的透明度
+                    color: product.color,
+                    borderWidth: '2px'
+                  })
+                }}
               >
                 <span 
                   className="product-indicator" 
