@@ -1,0 +1,566 @@
+const express = require('express');
+const cors = require('cors');
+require('dotenv').config();
+
+const { classifyUserByEmail, getUserTypeDistribution } = require('./utils/userTypeClassifier');
+const { getUserActivityStats, getUserRetentionStats, getMonthlyTrend } = require('./utils/timeAnalyzer');
+const { analyzeUserUsage, getUserUsageByType } = require('./utils/usageAnalyzer');
+const { getAllProducts, getProductById, getAllCategories } = require('./models/productModel');
+const { 
+  getMultiProductOverview, 
+  getProductComparison, 
+  getUserOverlapAnalysis,
+  getProductHealthScores 
+} = require('./utils/multiProductAnalyzer');
+
+const app = express();
+const PORT = process.env.PORT || 3001;
+
+app.use(cors());
+app.use(express.json());
+
+// 示例多产品用户数据
+let sampleUsers = [
+  // GBase用户
+  {
+    id: 1,
+    email: 'user1@gmail.com',
+    productId: 'gbase',
+    registeredTime: '2024-01-15',
+    lastActiveTime: '2024-08-09',
+    botCount: 3,
+    messageCount: 1250,
+    storageUsed: 150
+  },
+  {
+    id: 2,
+    email: 'student@university.edu',
+    productId: 'gbase',
+    registeredTime: '2024-02-20',
+    lastActiveTime: '2024-08-08',
+    botCount: 2,
+    messageCount: 890,
+    storageUsed: 75
+  },
+  {
+    id: 3,
+    email: 'admin@company.com',
+    productId: 'gbase',
+    registeredTime: '2024-03-10',
+    lastActiveTime: '2024-08-10',
+    botCount: 15,
+    messageCount: 5670,
+    storageUsed: 2048
+  },
+  
+  // GBaseSupport用户
+  {
+    id: 4,
+    email: 'support1@company.com',
+    productId: 'gbase-support',
+    registeredTime: '2024-03-15',
+    lastActiveTime: '2024-08-09',
+    botCount: 0,
+    messageCount: 450,
+    storageUsed: 20,
+    ticketCount: 45,
+    responseTime: 2.5,
+    satisfactionScore: 4.2
+  },
+  {
+    id: 5,
+    email: 'admin@company.com', // 同一用户使用多个产品
+    productId: 'gbase-support',
+    registeredTime: '2024-03-12',
+    lastActiveTime: '2024-08-08',
+    botCount: 0,
+    messageCount: 1200,
+    storageUsed: 50,
+    ticketCount: 120,
+    responseTime: 1.8,
+    satisfactionScore: 4.5
+  },
+  
+  // Felo Subtitles用户
+  {
+    id: 6,
+    email: 'creator@media.com',
+    productId: 'felo-subtitles',
+    registeredTime: '2024-04-01',
+    lastActiveTime: '2024-08-10',
+    botCount: 0,
+    messageCount: 0,
+    storageUsed: 500,
+    subtitleCount: 25,
+    translationCount: 15,
+    exportCount: 40
+  },
+  {
+    id: 7,
+    email: 'user1@gmail.com', // 同一用户使用多个产品
+    productId: 'felo-subtitles',
+    registeredTime: '2024-04-10',
+    lastActiveTime: '2024-08-07',
+    botCount: 0,
+    messageCount: 0,
+    storageUsed: 200,
+    subtitleCount: 8,
+    translationCount: 5,
+    exportCount: 13
+  },
+  
+  // GBaseGTM用户
+  {
+    id: 8,
+    email: 'marketing@startup.com',
+    productId: 'gbase-gtm',
+    registeredTime: '2024-05-15',
+    lastActiveTime: '2024-08-09',
+    botCount: 0,
+    messageCount: 300,
+    storageUsed: 100,
+    campaignCount: 12,
+    leadCount: 85,
+    conversionRate: 15.2,
+    roi: 3.4
+  },
+  {
+    id: 9,
+    email: 'contact@gov.cn',
+    productId: 'gbase-gtm',
+    registeredTime: '2024-06-01',
+    lastActiveTime: '2024-07-30',
+    botCount: 0,
+    messageCount: 150,
+    storageUsed: 30,
+    campaignCount: 3,
+    leadCount: 25,
+    conversionRate: 8.0,
+    roi: 2.1
+  }
+];
+
+// API路由
+
+// ========== 产品管理API ==========
+// 获取所有产品列表
+app.get('/api/products', (req, res) => {
+  try {
+    const products = getAllProducts();
+    res.json({
+      success: true,
+      data: products
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
+// 获取产品分类
+app.get('/api/product-categories', (req, res) => {
+  try {
+    const categories = getAllCategories();
+    res.json({
+      success: true,
+      data: categories
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
+// 获取可用时间窗口
+app.get('/api/time-windows', (req, res) => {
+  try {
+    const timeWindows = [
+      { 
+        id: 'today', 
+        label: '今日', 
+        description: '今天的数据',
+        icon: '📅'
+      },
+      { 
+        id: 'yesterday', 
+        label: '昨日', 
+        description: '昨天的数据',
+        icon: '📆'
+      },
+      { 
+        id: 'last7days', 
+        label: '最近7天', 
+        description: '过去7天的数据',
+        icon: '📊'
+      },
+      { 
+        id: 'last30days', 
+        label: '最近30天', 
+        description: '过去30天的数据',
+        icon: '📈'
+      },
+      { 
+        id: 'last90days', 
+        label: '最近90天', 
+        description: '过去3个月的数据',
+        icon: '📉'
+      },
+      { 
+        id: 'thisMonth', 
+        label: '本月', 
+        description: '当前月份的数据',
+        icon: '🗓️'
+      },
+      { 
+        id: 'lastMonth', 
+        label: '上月', 
+        description: '上个月的数据',
+        icon: '📋'
+      },
+      { 
+        id: 'thisYear', 
+        label: '本年', 
+        description: '当前年份的数据',
+        icon: '📚'
+      },
+      { 
+        id: 'lastYear', 
+        label: '去年', 
+        description: '上一年的数据',
+        icon: '📖'
+      },
+      { 
+        id: 'custom', 
+        label: '自定义', 
+        description: '选择自定义时间范围',
+        icon: '⚙️'
+      }
+    ];
+    
+    res.json({
+      success: true,
+      data: timeWindows
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
+// ========== 多产品分析API ==========
+// 获取多产品概览
+app.get('/api/multi-product-overview', (req, res) => {
+  try {
+    const overview = getMultiProductOverview(sampleUsers);
+    res.json({
+      success: true,
+      data: overview
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
+// 获取产品对比数据
+app.get('/api/product-comparison', (req, res) => {
+  try {
+    const productIds = req.query.products ? req.query.products.split(',') : [];
+    const comparison = getProductComparison(sampleUsers, productIds);
+    res.json({
+      success: true,
+      data: comparison
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
+// 获取用户重叠分析
+app.get('/api/user-overlap', (req, res) => {
+  try {
+    const overlap = getUserOverlapAnalysis(sampleUsers);
+    res.json({
+      success: true,
+      data: overlap
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
+// 获取产品健康度评分
+app.get('/api/product-health', (req, res) => {
+  try {
+    const healthScores = getProductHealthScores(sampleUsers);
+    res.json({
+      success: true,
+      data: healthScores
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
+// ========== 单产品分析API（支持产品过滤）==========
+// 获取用户类型分布
+app.get('/api/user-types', (req, res) => {
+  try {
+    const productId = req.query.product;
+    const distribution = getUserTypeDistribution(sampleUsers, productId);
+    res.json({
+      success: true,
+      data: distribution,
+      product: productId ? getProductById(productId) : null
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
+// 获取用户活跃度统计
+app.get('/api/user-activity', (req, res) => {
+  try {
+    const productId = req.query.product;
+    const timeWindow = req.query.timeWindow;
+    const customStartDate = req.query.startDate;
+    const customEndDate = req.query.endDate;
+    
+    let customWindow = null;
+    if (timeWindow === 'custom' && customStartDate && customEndDate) {
+      customWindow = { startDate: customStartDate, endDate: customEndDate };
+    }
+    
+    const activityStats = getUserActivityStats(sampleUsers, productId, timeWindow, customWindow);
+    res.json({
+      success: true,
+      data: activityStats,
+      product: productId ? getProductById(productId) : null,
+      timeWindow: timeWindow || 'all',
+      customWindow: customWindow
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
+// 获取用户留存统计
+app.get('/api/user-retention', (req, res) => {
+  try {
+    const productId = req.query.product;
+    const filteredUsers = productId ? 
+      sampleUsers.filter(user => user.productId === productId) : 
+      sampleUsers;
+    const retentionStats = getUserRetentionStats(filteredUsers);
+    res.json({
+      success: true,
+      data: retentionStats,
+      product: productId ? getProductById(productId) : null
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
+// 获取用户使用情况分析
+app.get('/api/user-usage', (req, res) => {
+  try {
+    const productId = req.query.product;
+    const usageStats = analyzeUserUsage(sampleUsers, productId);
+    res.json({
+      success: true,
+      data: usageStats,
+      product: productId ? getProductById(productId) : null
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
+// 获取按用户类型的使用情况
+app.get('/api/usage-by-type', (req, res) => {
+  try {
+    const productId = req.query.product;
+    const filteredUsers = productId ? 
+      sampleUsers.filter(user => user.productId === productId) : 
+      sampleUsers;
+    const usageByType = getUserUsageByType(filteredUsers, classifyUserByEmail);
+    res.json({
+      success: true,
+      data: usageByType,
+      product: productId ? getProductById(productId) : null
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
+// 获取月度趋势
+app.get('/api/monthly-trend', (req, res) => {
+  try {
+    const productId = req.query.product;
+    const filteredUsers = productId ? 
+      sampleUsers.filter(user => user.productId === productId) : 
+      sampleUsers;
+    const monthlyTrend = getMonthlyTrend(filteredUsers);
+    res.json({
+      success: true,
+      data: monthlyTrend,
+      product: productId ? getProductById(productId) : null
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
+// 获取总体概览（支持产品过滤）
+app.get('/api/overview', (req, res) => {
+  try {
+    const productId = req.query.product;
+    
+    if (productId) {
+      // 单产品概览
+      const userTypes = getUserTypeDistribution(sampleUsers, productId);
+      const activity = getUserActivityStats(sampleUsers, productId);
+      const usage = analyzeUserUsage(sampleUsers, productId);
+      const filteredUsers = sampleUsers.filter(user => user.productId === productId);
+      
+      const overview = {
+        productId: productId,
+        product: getProductById(productId),
+        totalUsers: filteredUsers.length,
+        userTypes: userTypes,
+        activity: {
+          activeToday: activity.today?.activeUsers || 0,
+          activeLast7Days: activity.last7days?.activeUsers || 0,
+          activeLast30Days: activity.last30days?.activeUsers || 0
+        },
+        usage: {
+          totalBots: usage.totalBots,
+          totalMessages: usage.totalMessages,
+          totalStorage: usage.totalStorage,
+          averageBots: usage.averageBots,
+          averageMessages: usage.averageMessages,
+          averageStorage: usage.averageStorage
+        }
+      };
+      
+      res.json({
+        success: true,
+        data: overview
+      });
+    } else {
+      // 多产品概览
+      const multiProductOverview = getMultiProductOverview(sampleUsers);
+      res.json({
+        success: true,
+        data: multiProductOverview
+      });
+    }
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
+// 添加用户数据（用于测试）
+app.post('/api/users', (req, res) => {
+  try {
+    const newUser = {
+      id: sampleUsers.length + 1,
+      ...req.body
+    };
+    sampleUsers.push(newUser);
+    
+    res.json({
+      success: true,
+      data: newUser,
+      message: 'User added successfully'
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
+// 获取所有用户数据
+app.get('/api/users', (req, res) => {
+  try {
+    res.json({
+      success: true,
+      data: sampleUsers
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
+app.listen(PORT, () => {
+  console.log(`🚀 GBase多产品用户分析系统启动成功！`);
+  console.log(`📊 服务器运行在端口: ${PORT}`);
+  console.log(`🌐 访问地址: http://localhost:${PORT}`);
+  console.log(`\n📋 API端点列表:`);
+  console.log(`\n🏢 产品管理API:`);
+  console.log(`- GET /api/products - 获取所有产品列表`);
+  console.log(`- GET /api/product-categories - 获取产品分类`);
+  console.log(`\n🔍 多产品分析API:`);
+  console.log(`- GET /api/multi-product-overview - 多产品概览`);
+  console.log(`- GET /api/product-comparison?products=id1,id2 - 产品对比`);
+  console.log(`- GET /api/user-overlap - 用户重叠分析`);
+  console.log(`- GET /api/product-health - 产品健康度评分`);
+  console.log(`\n📈 单产品分析API (支持?product=productId过滤):`);
+  console.log(`- GET /api/overview - 总体概览`);
+  console.log(`- GET /api/user-types - 用户类型分布`);
+  console.log(`- GET /api/user-activity - 用户活跃度`);
+  console.log(`- GET /api/user-retention - 用户留存`);
+  console.log(`- GET /api/user-usage - 用户使用情况`);
+  console.log(`- GET /api/usage-by-type - 按类型的使用情况`);
+  console.log(`- GET /api/monthly-trend - 月度趋势`);
+  console.log(`\n💾 数据管理API:`);
+  console.log(`- GET /api/users - 获取所有用户数据`);
+  console.log(`- POST /api/users - 添加用户数据`);
+  console.log(`\n🎯 支持的产品: GBase, GBase Support, Felo Subtitles, GBase GTM`);
+  console.log(`📱 前端Dashboard: http://localhost:3000`);
+});
