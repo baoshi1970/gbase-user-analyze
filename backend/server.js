@@ -2,6 +2,13 @@ const express = require('express');
 const cors = require('cors');
 require('dotenv').config();
 
+// 安全和认证中间件
+const { authenticateToken, requireRole, login, getCurrentUser } = require('./middleware/auth');
+const { rateLimits, helmetConfig, validateInput, logSuspiciousActivity } = require('./middleware/security');
+
+// 数据服务
+const dataService = require('./services/dataService');
+
 const { classifyUserByEmail, getUserTypeDistribution } = require('./utils/userTypeClassifier');
 const { getUserActivityStats, getUserRetentionStats, getMonthlyTrend } = require('./utils/timeAnalyzer');
 const { analyzeUserUsage, getUserUsageByType } = require('./utils/usageAnalyzer');
@@ -23,8 +30,18 @@ const {
 const app = express();
 const PORT = process.env.PORT || 3001;
 
-app.use(cors());
-app.use(express.json());
+// 安全配置
+app.use(helmetConfig);
+app.use(logSuspiciousActivity);
+app.use(cors({
+  origin: process.env.FRONTEND_URL || 'http://localhost:3000',
+  credentials: true
+}));
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+
+// 全局频率限制
+app.use(rateLimits.general);
 
 // 示例多产品用户数据
 let sampleUsers = [
@@ -144,14 +161,50 @@ let sampleUsers = [
     leadCount: 25,
     conversionRate: 8.0,
     roi: 2.1
+  // }
+// ];
+
+// 初始化数据服务
+dataService.initialize().then(() => {
+  console.log('📊 数据服务初始化完成');
+}).catch(err => {
+  console.error('❌ 数据服务初始化失败:', err);
+});
+
+// 获取数据状态API
+app.get('/api/system/status', authenticateToken, requireRole(['admin']), async (req, res) => {
+  try {
+    const dbStatus = dataService.getDatabaseStatus();
+    const dataStats = await dataService.getDataStats();
+    
+    res.json({
+      success: true,
+      data: {
+        database: dbStatus,
+        stats: dataStats,
+        timestamp: new Date().toISOString()
+      }
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error.message
+    });
   }
-];
+});
+
+// ========== 认证API ==========
+// 登录
+app.post('/api/auth/login', rateLimits.auth, login);
+
+// 获取当前用户信息
+app.get('/api/auth/me', authenticateToken, getCurrentUser);
 
 // API路由
 
 // ========== 产品管理API ==========
 // 获取所有产品列表
-app.get('/api/products', (req, res) => {
+app.get('/api/products', authenticateToken, (req, res) => {
   try {
     const products = getAllProducts();
     res.json({
@@ -167,7 +220,7 @@ app.get('/api/products', (req, res) => {
 });
 
 // 获取产品分类
-app.get('/api/product-categories', (req, res) => {
+app.get('/api/product-categories', authenticateToken, (req, res) => {
   try {
     const categories = getAllCategories();
     res.json({
@@ -183,7 +236,7 @@ app.get('/api/product-categories', (req, res) => {
 });
 
 // 获取可用时间窗口
-app.get('/api/time-windows', (req, res) => {
+app.get('/api/time-windows', authenticateToken, (req, res) => {
   try {
     const timeWindows = [
       { 
@@ -262,7 +315,7 @@ app.get('/api/time-windows', (req, res) => {
 
 // ========== 多产品分析API ==========
 // 获取多产品概览
-app.get('/api/multi-product-overview', (req, res) => {
+app.get('/api/multi-product-overview', authenticateToken, requireRole(['admin', 'analyst']), (req, res) => {
   try {
     const overview = getMultiProductOverview(sampleUsers);
     res.json({
@@ -278,7 +331,7 @@ app.get('/api/multi-product-overview', (req, res) => {
 });
 
 // 获取产品对比数据
-app.get('/api/product-comparison', (req, res) => {
+app.get('/api/product-comparison', authenticateToken, requireRole(['admin', 'analyst']), validateInput.productId, (req, res) => {
   try {
     const productIds = req.query.products ? req.query.products.split(',') : [];
     const comparison = getProductComparison(sampleUsers, productIds);
@@ -295,7 +348,7 @@ app.get('/api/product-comparison', (req, res) => {
 });
 
 // 获取用户重叠分析
-app.get('/api/user-overlap', (req, res) => {
+app.get('/api/user-overlap', authenticateToken, requireRole(['admin', 'analyst']), (req, res) => {
   try {
     const overlap = getUserOverlapAnalysis(sampleUsers);
     res.json({
@@ -311,7 +364,7 @@ app.get('/api/user-overlap', (req, res) => {
 });
 
 // 获取产品健康度评分
-app.get('/api/product-health', (req, res) => {
+app.get('/api/product-health', authenticateToken, requireRole(['admin', 'analyst']), (req, res) => {
   try {
     const healthScores = getProductHealthScores(sampleUsers);
     res.json({
@@ -328,7 +381,7 @@ app.get('/api/product-health', (req, res) => {
 
 // ========== 单产品分析API（支持产品过滤）==========
 // 获取用户类型分布
-app.get('/api/user-types', (req, res) => {
+app.get('/api/user-types', authenticateToken, validateInput.productId, (req, res) => {
   try {
     const productId = req.query.product;
     const distribution = getUserTypeDistribution(sampleUsers, productId);
@@ -346,7 +399,7 @@ app.get('/api/user-types', (req, res) => {
 });
 
 // 获取用户活跃度统计
-app.get('/api/user-activity', (req, res) => {
+app.get('/api/user-activity', authenticateToken, validateInput.productId, (req, res) => {
   try {
     const productId = req.query.product;
     const timeWindow = req.query.timeWindow;
@@ -508,7 +561,7 @@ app.get('/api/overview', (req, res) => {
 });
 
 // 添加用户数据（用于测试）
-app.post('/api/users', (req, res) => {
+app.post('/api/users', authenticateToken, requireRole(['admin']), (req, res) => {
   try {
     const newUser = {
       id: sampleUsers.length + 1,
@@ -531,7 +584,7 @@ app.post('/api/users', (req, res) => {
 
 // ========== 用户搜索和详情API ==========
 // 搜索个人用户
-app.get('/api/search-users', (req, res) => {
+app.get('/api/search-users', authenticateToken, rateLimits.search, validateInput.searchQuery, validateInput.productId, (req, res) => {
   try {
     const query = req.query.query;
     const productId = req.query.product;
@@ -561,7 +614,7 @@ app.get('/api/search-users', (req, res) => {
 });
 
 // 获取企业列表
-app.get('/api/enterprises', (req, res) => {
+app.get('/api/enterprises', authenticateToken, validateInput.productId, (req, res) => {
   try {
     const productId = req.query.product;
     const enterprises = getEnterprises(sampleUsers, productId);
@@ -581,7 +634,7 @@ app.get('/api/enterprises', (req, res) => {
 });
 
 // 获取企业成员
-app.get('/api/enterprise-members', (req, res) => {
+app.get('/api/enterprise-members', authenticateToken, validateInput.productId, (req, res) => {
   try {
     const enterpriseDomain = req.query.enterprise;
     const productId = req.query.product;
@@ -611,7 +664,7 @@ app.get('/api/enterprise-members', (req, res) => {
 });
 
 // 获取用户详情
-app.get('/api/user-details/:userId', (req, res) => {
+app.get('/api/user-details/:userId', authenticateToken, validateInput.userId, (req, res) => {
   try {
     const userId = req.params.userId;
     const productId = req.query.product;
@@ -674,7 +727,7 @@ app.get('/api/enterprise-stats', (req, res) => {
 });
 
 // 获取所有用户数据
-app.get('/api/users', (req, res) => {
+app.get('/api/users', authenticateToken, requireRole(['admin']), (req, res) => {
   try {
     res.json({
       success: true,
