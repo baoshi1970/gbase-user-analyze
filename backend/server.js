@@ -582,6 +582,160 @@ app.post('/api/users', authenticateToken, requireRole(['admin']), (req, res) => 
   }
 });
 
+// 批量导入用户日志
+app.post('/api/users/import', authenticateToken, requireRole(['admin']), (req, res) => {
+  try {
+    const { users } = req.body;
+    
+    if (!users || !Array.isArray(users) || users.length === 0) {
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid input: users array is required'
+      });
+    }
+
+    // 验证必需字段
+    const requiredFields = ['user_id', 'name', 'email', 'created_at', 'last_login'];
+    const invalidUsers = [];
+    const validUsers = [];
+
+    users.forEach((user, index) => {
+      const missingFields = requiredFields.filter(field => !user[field]);
+      
+      if (missingFields.length > 0) {
+        invalidUsers.push({
+          row: index + 1,
+          user,
+          missingFields
+        });
+      } else {
+        // 验证邮箱格式
+        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+        if (!emailRegex.test(user.email)) {
+          invalidUsers.push({
+            row: index + 1,
+            user,
+            error: 'Invalid email format'
+          });
+        } else {
+          validUsers.push(user);
+        }
+      }
+    });
+
+    if (invalidUsers.length > 0) {
+      return res.status(400).json({
+        success: false,
+        error: 'Validation failed',
+        invalidUsers,
+        message: `${invalidUsers.length} users failed validation`
+      });
+    }
+
+    // 处理有效用户数据
+    let importedCount = 0;
+    let skippedCount = 0;
+    const importResults = [];
+
+    validUsers.forEach(userLog => {
+      // 检查是否已存在相同user_id的用户
+      const existingUserIndex = sampleUsers.findIndex(u => u.email === userLog.email);
+      
+      if (existingUserIndex !== -1) {
+        // 更新现有用户的登录信息
+        sampleUsers[existingUserIndex] = {
+          ...sampleUsers[existingUserIndex],
+          name: userLog.name,
+          registeredTime: userLog.created_at,
+          lastActiveTime: userLog.last_login
+        };
+        skippedCount++;
+        importResults.push({
+          action: 'updated',
+          user_id: userLog.user_id,
+          email: userLog.email
+        });
+      } else {
+        // 创建新用户（使用指定产品配置或默认）
+        const productId = req.body.productId || 'gbase-support'; // 默认分配到GBase Support产品
+        const newUser = {
+          id: sampleUsers.length + 1,
+          name: userLog.name,
+          email: userLog.email,
+          productId: productId,
+          registeredTime: userLog.created_at,
+          lastActiveTime: userLog.last_login,
+        };
+
+        // 根据产品类型设置默认值
+        if (productId === 'gbase-support') {
+          Object.assign(newUser, {
+            ticketCount: 0,
+            responseTime: 0.0,
+            satisfactionScore: 0.0,
+            resolvedTickets: 0,
+            avgResolutionTime: 0.0
+          });
+        } else if (productId === 'felo-subtitles') {
+          Object.assign(newUser, {
+            subtitleCount: 0,
+            translationCount: 0,
+            minutesProcessed: 0,
+            languagePairs: 0,
+            qualityScore: 0.0
+          });
+        } else if (productId === 'gbase-gtm') {
+          Object.assign(newUser, {
+            campaignCount: 0,
+            leadCount: 0,
+            conversionRate: 0.0,
+            roi: 0.0,
+            adSpend: 0.0
+          });
+        } else {
+          // 默认 GBase 产品字段
+          Object.assign(newUser, {
+            botCount: 0,
+            messageCount: 0,
+            storageUsed: 0,
+            campaignCount: 0,
+            leadCount: 0,
+            conversionRate: 0.0,
+            roi: 0.0
+          });
+        }
+        
+        sampleUsers.push(newUser);
+        importedCount++;
+        importResults.push({
+          action: 'created',
+          user_id: userLog.user_id,
+          email: userLog.email
+        });
+      }
+    });
+
+    res.json({
+      success: true,
+      data: {
+        imported: importedCount,
+        updated: skippedCount,
+        total: validUsers.length,
+        results: importResults
+      },
+      message: `Successfully processed ${validUsers.length} users (${importedCount} new, ${skippedCount} updated)`
+    });
+
+  } catch (error) {
+    console.error('Import error:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Internal server error during import',
+      details: error.message
+    });
+  }
+});
+
 // ========== 用户搜索和详情API ==========
 // 搜索个人用户
 app.get('/api/search-users', authenticateToken, rateLimits.search, validateInput.searchQuery, validateInput.productId, (req, res) => {
@@ -771,6 +925,7 @@ app.listen(PORT, () => {
   console.log(`\n💾 数据管理API:`);
   console.log(`- GET /api/users - 获取所有用户数据`);
   console.log(`- POST /api/users - 添加用户数据`);
+  console.log(`- POST /api/users/import - 批量导入用户日志 (管理员)`);
   console.log(`\n🎯 支持的产品: GBase, GBase Support, Felo Subtitles, GBase GTM`);
   console.log(`📱 前端Dashboard: http://localhost:3000`);
 });

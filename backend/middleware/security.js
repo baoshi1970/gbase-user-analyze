@@ -20,17 +20,17 @@ const createRateLimit = (windowMs = 15 * 60 * 1000, max = 100) => {
 
 // 不同类型API的频率限制
 const rateLimits = {
-  // 一般API请求 - 每15分钟100次
-  general: createRateLimit(15 * 60 * 1000, 100),
+  // 一般API请求 - 每15分钟500次 (增加限制以支持前端并发请求)
+  general: createRateLimit(15 * 60 * 1000, 500),
   
-  // 登录API - 每15分钟5次尝试
-  auth: createRateLimit(15 * 60 * 1000, 5),
+  // 登录API - 每15分钟10次尝试 (适度放宽)
+  auth: createRateLimit(15 * 60 * 1000, 10),
   
-  // 搜索API - 每分钟20次
-  search: createRateLimit(60 * 1000, 20),
+  // 搜索API - 每分钟50次 (增加搜索限制)
+  search: createRateLimit(60 * 1000, 50),
   
-  // 严格限制 - 每小时10次
-  strict: createRateLimit(60 * 60 * 1000, 10)
+  // 严格限制 - 每小时30次 (用于敏感操作)
+  strict: createRateLimit(60 * 60 * 1000, 30)
 };
 
 // Helmet安全配置

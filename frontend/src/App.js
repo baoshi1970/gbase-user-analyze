@@ -7,6 +7,7 @@ import ProductComparison from './components/ProductComparison';
 import TimeWindowSelector from './components/TimeWindowSelector';
 import UserSearch from './components/UserSearch';
 import UserDetails from './components/UserDetails';
+import UserImport from './components/UserImport';
 import Login from './components/Login';
 
 const API_BASE_URL = 'http://localhost:3001/api';
@@ -15,7 +16,7 @@ const COLORS = ['#0088FE', '#00C49F', '#FFBB28', '#FF8042', '#8884d8', '#82ca9d'
 
 function App() {
   const [selectedProduct, setSelectedProduct] = useState(null);
-  const [currentView, setCurrentView] = useState('overview'); // 'overview', 'single', 'compare', 'users'
+  const [currentView, setCurrentView] = useState('overview'); // 'overview', 'single', 'compare', 'users', 'import'
   const [selectedTimeWindow, setSelectedTimeWindow] = useState('last7days');
   const [selectedUser, setSelectedUser] = useState(null);
   const [showUserDetails, setShowUserDetails] = useState(false);
@@ -406,6 +407,14 @@ function App() {
           >
             用户详情
           </button>
+          {user?.role === 'admin' && (
+            <button 
+              className={`tab-button ${currentView === 'import' ? 'active' : ''}`}
+              onClick={() => setCurrentView('import')}
+            >
+              导入数据
+            </button>
+          )}
         </div>
       </div>
 
@@ -435,6 +444,7 @@ function App() {
           onUserSelect={handleUserSelect}
         />
       )}
+      {currentView === 'import' && user?.role === 'admin' && <UserImport />}
 
       {/* 用户详情弹窗 */}
       {showUserDetails && selectedUser && (
