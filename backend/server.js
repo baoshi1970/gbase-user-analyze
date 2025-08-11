@@ -161,8 +161,8 @@ let sampleUsers = [
     leadCount: 25,
     conversionRate: 8.0,
     roi: 2.1
-  // }
-// ];
+  }
+];
 
 // 初始化数据服务
 dataService.initialize().then(() => {

@@ -7,6 +7,7 @@ import ProductComparison from './components/ProductComparison';
 import TimeWindowSelector from './components/TimeWindowSelector';
 import UserSearch from './components/UserSearch';
 import UserDetails from './components/UserDetails';
+import Login from './components/Login';
 
 const API_BASE_URL = 'http://localhost:3001/api';
 
@@ -26,10 +27,26 @@ function App() {
   const [monthlyTrend, setMonthlyTrend] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [user, setUser] = useState(null);
 
   useEffect(() => {
-    fetchAllData();
-  }, [selectedProduct, selectedTimeWindow]);
+    // 检查是否已登录
+    const token = localStorage.getItem('token');
+    const userData = localStorage.getItem('user');
+    if (token && userData) {
+      setIsAuthenticated(true);
+      setUser(JSON.parse(userData));
+      // 设置axios默认header
+      axios.defaults.headers.common['Authorization'] = `Bearer ${token}`;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (isAuthenticated) {
+      fetchAllData();
+    }
+  }, [selectedProduct, selectedTimeWindow, isAuthenticated]);
 
   const handleProductChange = (productId) => {
     setSelectedProduct(productId);
@@ -59,6 +76,21 @@ function App() {
   const handleCloseUserDetails = () => {
     setShowUserDetails(false);
     setSelectedUser(null);
+  };
+
+  const handleLogin = (token, userData) => {
+    setIsAuthenticated(true);
+    setUser(userData);
+    // 设置axios默认header
+    axios.defaults.headers.common['Authorization'] = `Bearer ${token}`;
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
+    delete axios.defaults.headers.common['Authorization'];
+    setIsAuthenticated(false);
+    setUser(null);
   };
 
   const fetchAllData = async () => {
@@ -141,14 +173,6 @@ function App() {
     };
     return labels[type] || type;
   };
-
-  if (loading) {
-    return <div className="loading">正在加载数据...</div>;
-  }
-
-  if (error) {
-    return <div className="error">{error}</div>;
-  }
 
   const renderSingleProductView = () => (
     <>
@@ -307,11 +331,42 @@ function App() {
     </>
   );
 
+  // 如果未登录，显示登录页面
+  if (!isAuthenticated) {
+    return <Login onLogin={handleLogin} />;
+  }
+
+  if (loading) {
+    return <div className="loading">正在加载数据...</div>;
+  }
+
+  if (error) {
+    return <div className="error">{error}</div>;
+  }
+
   return (
     <div className="dashboard-container">
       <div className="dashboard-header">
         <h1>GBase用户分析系统</h1>
         <p>基于邮箱后缀的用户分类与使用情况分析 - 多产品通用平台</p>
+        <div style={{ position: 'absolute', top: '1rem', right: '1rem' }}>
+          <span style={{ marginRight: '1rem', color: '#666' }}>
+            欢迎，{user?.username} ({user?.role})
+          </span>
+          <button 
+            onClick={handleLogout}
+            style={{
+              padding: '0.5rem 1rem',
+              backgroundColor: '#dc3545',
+              color: 'white',
+              border: 'none',
+              borderRadius: '4px',
+              cursor: 'pointer'
+            }}
+          >
+            退出登录
+          </button>
+        </div>
       </div>
 
       {/* 控制面板 */}
